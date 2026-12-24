@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>money money CompanyOS</title>
+<meta name="claude:search" content="A demo AI company dashboard with five department seats, a task board, approvals and an activity feed. You give the manager an objective and step through simulated work.">
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--ink:#14201c;--dim:#5b6b65;--line:#d8e0dc;--money:#12714a;--on:#fff;--bad:#b3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1714;--card:#14221d;--ink:#e8f0ec;--dim:#93a79f;--line:#26392f;--money:#4fd69a;--on:#06130d;--bad:#ff8a7d;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0d1714;--card:#14221d;--ink:#e8f0ec;--dim:#93a79f;--line:#26392f;--money:#4fd69a;--on:#06130d;--bad:#ff8a7d;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:14px 14px 84px}
+h1{font:700 24px Georgia,serif;margin:0}h2{font-size:16px;margin:18px 0 8px}
+p{margin:4px 0}.dim{color:var(--dim);font-size:13px}
+.demo{border:1px dashed var(--money);border-radius:6px;padding:6px 10px;font-size:13px;margin-top:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;margin-bottom:8px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px}.stats b{font:700 22px Georgia,serif;color:var(--money)}
+.row{display:flex;justify-content:space-between;gap:8px}
+textarea{width:100%;min-height:70px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+button{font:inherit;border:1px solid var(--money);background:var(--money);color:var(--on);border-radius:8px;padding:9px 13px;margin:6px 6px 0 0}
+button.alt{background:none;color:var(--ink);border-color:var(--line)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{flex:1;min-width:0;margin:0;border:0;border-radius:0;background:none;color:var(--dim);padding:14px 2px;font-size:11px}
+nav button[aria-current=page]{color:var(--money);font-weight:700;box-shadow:inset 0 3px var(--money)}
+select,input{font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px}input{width:80px}
+pre{white-space:pre-wrap;font:inherit;margin:6px 0 0}
+</style></head><body>
+<main><h1>money money</h1><p class="dim">CompanyOS</p>
+<p class="demo">DEMO MODE: all outputs are simulated. No AI model is connected.</p>
+<div class="card"><input id="tok" type="password" placeholder="Owner token" aria-label="Owner token" autocomplete="current-password" style="width:100%"><button id="con">Connect cloud</button><p id="sync" class="dim" role="status">Not connected. Data stays on this phone.</p></div>
+<div id="view" aria-live="polite"></div></main>
+<nav id="nav"></nav>
+<script>
+const SEATS={Manager:'Plans, delegates, reviews and reports',Researcher:'Market research and sources',Creative:'Content, scripts and brand',Developer:'Code, testing and integrations',Analyst:'KPIs, costs and recommendations'};
+const KEY='companyos-v1';
+const fresh=()=>({tasks:[],log:[],approvals:[],n:1,assign:{},hit:{},sim:{},use:{},errors:[],limit:20,chat:[]});
+// Gateway: every adapter has listModels() and send(). Add real providers here (Phase 4).
+const demo=(id,name,paid,models)=>({id,name,paid,listModels:()=>models.map(m=>({id:id+'/'+m[0],name:m[0],caps:m[1],priority:m[2],provider:id})),
+ send(prompt){if(S.sim[id])throw{type:'rate_limit',message:name+' hit its rate limit'};return'[Simulated by '+name+'] '+prompt}});
+const PROVIDERS=[demo('a','Demo Alpha',false,[['alpha-general',['plan','research','write','code','analyse'],1]]),demo('b','Demo Beta',false,[['beta-general',['plan','research','write','code','analyse'],2]]),demo('p','Demo Paid',true,[['paid-pro',['plan','research','write','code','analyse'],0]])];
+const MODELS=PROVIDERS.flatMap(x=>x.listModels()),CAP={Manager:'plan',Researcher:'research',Creative:'write',Developer:'code',Analyst:'analyse'};
+const prov=id=>PROVIDERS.find(x=>x.id===id),day=()=>new Date().toDateString(),used=id=>(S.use[day()]||{})[id]||0;
+const allowed=(m,seat)=>!prov(m.provider).paid&&m.caps.includes(CAP[seat]);
+const eligible=seat=>MODELS.filter(m=>allowed(m,seat)).sort((x,y)=>x.priority-y.priority);
+const pick=(t)=>MODELS.find(m=>m.id===(t.model||(t.seat==='Manager'?'':S.assign[t.seat])))||eligible(t.seat)[0];
+const options=t=>eligible(t.seat).filter(m=>!S.hit[m.provider]&&used(m.provider)<S.limit);
+function pause(t,m,why){S.hit[m.provider]=true;t.failed=m.id;S.errors.unshift({m:why,t:new Date().toLocaleString()});set(t,'Paused');log('Fallback approval requested for '+t.id);S.approvals.push(t.id)}
+function fallback(id,mid){const t=S.tasks.find(x=>x.id===id);if(!t||t.status!=='Paused')return;const m=options(t).find(x=>x.id===mid);
+ if(mid&&!m)return;S.approvals=S.approvals.filter(x=>x!==id);
+ if(m){t.model=m.id;log('Owner approved '+m.name+' for '+id);set(t,'Queued')}else log('Owner rejected replacement for '+id);save()}
+let S=fresh(),tab='HQ',saved=true;
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.tasks)S=Object.assign(fresh(),d)}catch(e){saved=false}
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){saved=false}};
+const API='https://companyos.abcxyz-tnxz-967.workers.dev/api/state';
+let tok='',ver=0,on=false,chain=Promise.resolve();
+const note=m=>document.getElementById('sync').textContent=m;
+const api=(method,body)=>fetch(API,{method,body,headers:{authorization:'Bearer '+tok,'content-type':'application/json'}});
+function push(){chain=chain.then(async()=>{if(!on)return;const r=await api('PUT',JSON.stringify({version:ver,data:S}));
+ if(r.ok){ver++;note('Saved to cloud.')}else{on=false;note(r.status===409?'Another device saved first. Connect again to load the cloud copy.':'Cloud save failed ('+r.status+'). Connect again.')}})
+ .catch(()=>{on=false;note('Cannot reach the cloud. Data is only on this phone.')})}
+const save=()=>{keep();push()};
+async function connect(t){tok=t;on=false;note('Connecting...');await chain;
+ try{const r=await api('GET');if(!r.ok)return note(r.status===401?'Wrong token.':'Cloud error ('+r.status+').');
+  const j=await r.json();ver=j.version;on=true;if(j.data){S=Object.assign(fresh(),j.data);keep();note('Connected. Cloud data loaded.')}else push();
+  try{sessionStorage.setItem('companyos-token',t)}catch(e){}render()}
+ catch(e){note('Cannot reach the cloud. Check ALLOWED_ORIGIN and your internet.')}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const log=m=>S.log.unshift({m,t:new Date().toLocaleString()});
+function add(seat,title,deps,obj){const t={id:'T'+S.n++,seat,title,deps,obj,status:'Queued',out:'',at:new Date().toLocaleString()};t.up=t.at;S.tasks.push(t);log(t.id+' assigned to '+seat);return t}
+function set(t,s){t.status=s;t.up=new Date().toLocaleString();log(t.id+' '+s.toLowerCase())}
+function plan(obj){obj=obj.trim();if(!obj)return false;
+ if(S.tasks.some(t=>t.obj===obj&&t.status!=='Completed'&&t.status!=='Failed'))return false;
+ const r=add('Researcher','Research the opportunity',[],obj),c=add('Creative','Draft marketing concepts',[r.id],obj),d=add('Developer','Check technical feasibility',[r.id],obj),a=add('Analyst','Evaluate costs and risks',[r.id],obj);
+ add('Manager','Review and combine report',[r.id,c.id,d.id,a.id],obj);save();return true}
+const ready=t=>t.status==='Queued'&&t.deps.every(i=>S.tasks.find(x=>x.id===i).status==='Completed');
+function step(){const t=S.tasks.find(ready);if(!t)return;const m=pick(t);
+ if(!m||!allowed(m,t.seat)){set(t,'Failed');return save()}
+ if(used(m.provider)>=S.limit){pause(t,m,prov(m.provider).name+' reached your daily request limit');return save()}
+ log(m.name+' selected for '+t.id);set(t,'Running');
+ try{const u=S.use[day()]=S.use[day()]||{};u[m.provider]=(u[m.provider]||0)+1;t.out=prov(m.provider).send(t.seat+' output for: '+t.obj);t.ran=m.name;delete S.hit[m.provider]}
+ catch(e){pause(t,m,e.message);return save()}
+ if(t.seat==='Manager'){t.out+='\n'+t.deps.map(i=>'- '+S.tasks.find(x=>x.id===i).title).join('\n');set(t,'Needs approval');S.approvals.push(t.id)}else set(t,'Completed');save()}
+function decide(id,ok){const t=S.tasks.find(x=>x.id===id);if(!t||t.status!=='Needs approval')return;set(t,ok?'Completed':'Failed');if(!ok)t.out+='\nRejected by owner.';S.approvals=S.approvals.filter(x=>x!==id);save()}
+const card=t=>`<div class="card"><div class="row"><b>${t.id} ${t.title}</b><span class="dim">${t.status}</span></div><p class="dim">${t.seat}${t.ran?', ran on '+t.ran:''}, updated ${t.up}</p><p>${esc(t.obj)}</p>${t.out?`<pre class="dim">${esc(t.out)}</pre>`:''}</div>`;
+const count=f=>S.tasks.filter(f).length;
+function say(seat,msg,mid){const m=mid?MODELS.find(x=>x.id===mid):pick({seat});
+ const fail=why=>S.chat.push({who:seat,text:why,msg,alt:options({seat}).filter(x=>x.id!==m.id).map(x=>x.id)});
+ if(used(m.provider)>=S.limit){S.hit[m.provider]=true;return fail(prov(m.provider).name+' reached your daily limit. No reply.')}
+ try{const text=prov(m.provider).send(seat+' reply to: '+msg),u=S.use[day()]=S.use[day()]||{};u[m.provider]=(u[m.provider]||0)+1;S.chat.push({who:seat,text})}
+ catch(e){S.hit[m.provider]=true;S.errors.unshift({m:e.message,t:new Date().toLocaleString()});fail(e.message+'. No reply.')}}
+function meet(msg){msg=msg.trim();if(!msg)return;S.chat.push({who:'You',text:msg});['Researcher','Creative','Developer','Analyst','Manager'].forEach(s=>say(s,msg));log('Conference message sent');save()}
+const VIEWS={
+Meet:()=>`<h2>Conference</h2><p class="dim">Your message goes to all five seats. The manager replies last.</p>${S.chat.map((c,i)=>`<div class="card"><b>${c.who}</b><p>${esc(c.text)}</p>${(c.alt||[]).map(id=>`<button class="alt" data-a="resend" data-i="${i}" data-m="${id}">Ask ${MODELS.find(m=>m.id===id).name} instead</button>`).join('')}</div>`).join('')}<textarea id="say" aria-label="Message to everyone" placeholder="Message everyone"></textarea><button data-a="meet">Send to everyone</button>`,
+HQ:()=>`<h2>Overview</h2><div class="card stats">${[['Total',()=>1],['Active',t=>!['Completed','Failed'].includes(t.status)],['Completed',t=>t.status==='Completed'],['Approval',t=>t.status==='Needs approval'],['Failed',t=>t.status==='Failed']].map(([n,f])=>`<span><b>${count(f)}</b> ${n}</span>`).join('')}</div>
+<h2>Tell the manager</h2><textarea id="obj" aria-label="Company objective" placeholder="Research a business opportunity and prepare a launch plan"></textarea><button data-a="plan">Create plan</button><button class="alt" data-a="step">Run next step</button><p id="msg" class="dim">${S.tasks.find(ready)?'Next: '+S.tasks.find(ready).title:S.approvals.length?'Waiting for your approval.':'No work queued.'}</p>
+<h2>Seats</h2>${Object.entries(SEATS).map(([n,r])=>{const t=S.tasks.find(x=>x.seat===n&&!['Completed','Failed'].includes(x.status)),h=S.tasks.filter(x=>x.seat===n&&x.out).length;return`<div class="card"><div class="row"><b>${n}</b><span class="dim">${t?t.status:'Idle'}</span></div><p>${r}</p><p class="dim">${n==='Manager'?'Automatic model selection':'Model: '+(MODELS.find(m=>m.id===S.assign[n])||eligible(n)[0]).name}. ${t?'Task: '+t.id:'No task'}. Outputs: ${h}</p></div>`}).join('')}`,
+Tasks:()=>`<h2>Task board</h2>${S.tasks.map(card).reverse().join('')||'<p>No tasks yet. Give the manager an objective on HQ.</p>'}`,
+Approvals:()=>`<h2>Approval centre</h2>${S.approvals.map(i=>{const t=S.tasks.find(x=>x.id===i);if(t.status==='Paused')return card(t)+`<p>${prov(MODELS.find(m=>m.id===t.failed).provider).name} is limited. Choose a replacement:</p>`+(options(t).map(m=>`<button data-a="swap" data-id="${i}" data-m="${m.id}">Use ${m.name} (${prov(m.provider).name}, free, ${CAP[t.seat]})</button>`).join('')||'<p>No eligible free model. Reset a limit on Gateway.</p>')+`<button class="alt" data-a="swap" data-id="${i}">Reject</button>`;return card(t)+`<button data-a="yes" data-id="${i}">Approve</button><button class="alt" data-a="no" data-id="${i}">Reject</button>`}).join('')||'<p>Nothing needs your approval.</p>'}`,
+Gateway:()=>`<h2>Providers</h2>${PROVIDERS.map(x=>`<div class="card"><div class="row"><b>${x.name}</b><span class="dim">${x.paid?'Blocked: paid':S.hit[x.id]?'Limit detected':'Available'}</span></div><p class="dim">${x.listModels().map(m=>m.name+', priority '+m.priority).join('')}. Requests today: ${used(x.id)} of ${S.limit}</p>${x.paid?'':`<button class="alt" data-a="sim" data-id="${x.id}">${S.sim[x.id]?'Clear simulated limit':'Simulate rate limit'}</button>`}</div>`).join('')}
+<h2>Department models</h2>${Object.keys(SEATS).map(n=>`<div class="card row"><b>${n}</b>${n==='Manager'?'<span>Automatic</span>':`<select data-seat="${n}" aria-label="${n} model">${eligible(n).map(m=>`<option value="${m.id}"${m.id===(S.assign[n]||eligible(n)[0].id)?' selected':''}>${m.name}</option>`).join('')}</select>`}</div>`).join('')}
+<h2>Limits</h2><p>Spending allowed: 0. Paid providers are blocked. Fallback: manual.</p><label>Daily requests per provider <input id="lim" type="number" min="1" value="${S.limit}"></label>
+<h2>Error history</h2>${S.errors.map(e=>`<p>${e.m} <span class="dim">${e.t}</span></p>`).join('')||'<p>No errors.</p>'}`,
+Activity:()=>`<h2>Activity</h2>${S.log.map(l=>`<p>${l.m} <span class="dim">${l.t}</span></p>`).join('')||'<p>No activity yet.</p>'}<button class="alt" data-a="export">Show report</button><button class="alt" data-a="reset">Reset demo data</button><pre id="rep"></pre>`};
+const $=i=>document.getElementById(i);
+function render(){$('view').innerHTML=VIEWS[tab]()+(saved?'':'<p>Storage is blocked, so data will be lost on refresh.</p>');$('nav').innerHTML=Object.keys(VIEWS).map(v=>`<button data-tab="${v}"${v===tab?' aria-current="page"':''}>${v}${v==='Approvals'&&S.approvals.length?' ('+S.approvals.length+')':''}</button>`).join('')}
+let armed=false;
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+ if(b.dataset.tab){tab=b.dataset.tab;armed=false}
+ else if(a==='plan'){if(!plan($('obj').value)){$('msg').textContent='Enter a new objective. Duplicates of unfinished work are blocked.';return}}
+ else if(a==='step')step();
+ else if(a==='meet')meet($('say').value);
+ else if(a==='resend'){const c=S.chat[b.dataset.i];delete c.alt;log('Owner approved replacement in conference');say(c.who,c.msg,b.dataset.m);save()}
+ else if(a==='swap')fallback(b.dataset.id,b.dataset.m);
+ else if(a==='sim'){const i=b.dataset.id;S.sim[i]=!S.sim[i];if(!S.sim[i])delete S.hit[i];save()}
+ else if(a==='yes'||a==='no')decide(b.dataset.id,a==='yes');
+ else if(a==='export'){$('rep').textContent=S.tasks.map(t=>t.id+' | '+t.seat+' | '+t.status+' | '+t.obj).join('\n')||'No tasks.';return}
+ else if(a==='reset'){if(!armed){armed=true;b.textContent='Tap again to erase';return}S=fresh();armed=false;save()}
+ render()});
+document.addEventListener('change',e=>{const x=e.target;if(x.dataset.seat)S.assign[x.dataset.seat]=x.value;else if(x.id==='lim')S.limit=Math.max(1,parseInt(x.value)||1);else return;save();render()});
+document.getElementById('con').addEventListener('click',e=>{e.stopPropagation();const t=$('tok').value.trim();$('tok').value='';if(t)connect(t)});
+render();
+try{const t=sessionStorage.getItem('companyos-token');if(t)connect(t)}catch(e){}
+</script></body></html>
